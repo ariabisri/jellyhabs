@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { pool, query } from "@/lib/db"
 import { getSession } from "@/lib/auth"
+import { deleteUnusedMediaByUrl } from "@/lib/gcs"
 
 const memberSchema = z.object({
   user_id: z.string().min(1, "User ID peneliti harus valid"),
@@ -172,7 +173,7 @@ export async function PUT(
     }
 
     const findEvent = await query(
-      `SELECT id FROM sampling_events WHERE id::text = $1 OR LOWER(sampling_code) = LOWER($1) LIMIT 1`,
+      `SELECT id, image_url FROM sampling_events WHERE id::text = $1 OR LOWER(sampling_code) = LOWER($1) LIMIT 1`,
       [decodedId]
     )
 
@@ -184,6 +185,7 @@ export async function PUT(
     }
 
     const targetId = findEvent.rows[0].id
+    const previousImageUrl: string | null = findEvent.rows[0].image_url || null
     const {
       sampling_code,
       station_id,
@@ -278,6 +280,11 @@ export async function PUT(
 
       await client.query("COMMIT")
 
+      const nextImageUrl = image_url || null
+      if (previousImageUrl && previousImageUrl !== nextImageUrl) {
+        await deleteUnusedMediaByUrl(previousImageUrl)
+      }
+
       return NextResponse.json({
         success: true,
         message: `Sampling event '${sampling_code}' berhasil diperbarui`,
@@ -315,7 +322,7 @@ export async function DELETE(
     const decodedId = decodeURIComponent(id).trim()
 
     const deleteRes = await query(
-      `DELETE FROM sampling_events WHERE id::text = $1 OR LOWER(sampling_code) = LOWER($1) RETURNING id, sampling_code`,
+      `DELETE FROM sampling_events WHERE id::text = $1 OR LOWER(sampling_code) = LOWER($1) RETURNING id, sampling_code, image_url`,
       [decodedId]
     )
 
@@ -324,6 +331,10 @@ export async function DELETE(
         { success: false, error: "Data sampling event tidak ditemukan" },
         { status: 404 }
       )
+    }
+
+    if (deleteRes.rows[0].image_url) {
+      await deleteUnusedMediaByUrl(deleteRes.rows[0].image_url)
     }
 
     return NextResponse.json({

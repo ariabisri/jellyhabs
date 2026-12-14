@@ -1,7 +1,11 @@
 import { NextResponse } from "next/server"
 import { getSession } from "@/lib/auth"
+import { isGcsConfigured, sanitizeFolderName, uploadToGcs } from "@/lib/gcs"
+import crypto from "crypto"
 import path from "path"
 import fs from "fs/promises"
+
+export const runtime = "nodejs"
 
 export async function POST(request: Request) {
   try {
@@ -15,7 +19,7 @@ export async function POST(request: Request) {
 
     const formData = await request.formData()
     const file = formData.get("file") as File | null
-    const folder = (formData.get("folder") as string) || "sampling"
+    const folder = sanitizeFolderName(formData.get("folder") as string | null)
 
     if (!file) {
       return NextResponse.json(
@@ -44,15 +48,36 @@ export async function POST(request: Request) {
     const bytes = await file.arrayBuffer()
     const buffer = Buffer.from(bytes)
 
-    const sanitizedExt = path.extname(file.name) || ".jpg"
-    const safeName = file.name
-      .replace(sanitizedExt, "")
-      .replace(/[^a-zA-Z0-9_-]/g, "_")
-      .slice(0, 30)
+    const rawExt = path.extname(file.name).toLowerCase()
+    const sanitizedExt = /^\.[a-z0-9]{1,8}$/.test(rawExt) ? rawExt : ".jpg"
+    const safeName =
+      file.name
+        .replace(rawExt, "")
+        .replace(/[^a-zA-Z0-9_-]/g, "_")
+        .slice(0, 30) || "image"
 
-    const fileName = `${Date.now()}_${safeName}${sanitizedExt}`
+    const uniqueToken = crypto.randomUUID().slice(0, 8)
+    const fileName = `${Date.now()}_${uniqueToken}_${safeName}${sanitizedExt}`
+
+    if (isGcsConfigured()) {
+      const objectPath = `${folder}/${fileName}`
+      const { proxyUrl } = await uploadToGcs({
+        buffer,
+        objectPath,
+        contentType: file.type,
+      })
+
+      return NextResponse.json({
+        success: true,
+        url: proxyUrl,
+        storage: "gcs",
+        fileName: file.name,
+        size: file.size,
+      })
+    }
+
+    // Fallback penyimpanan lokal jika GCS_BUCKET_NAME belum dikonfigurasi
     const uploadDir = path.join(process.cwd(), "public", "uploads", folder)
-
     await fs.mkdir(uploadDir, { recursive: true })
     const filePath = path.join(uploadDir, fileName)
     await fs.writeFile(filePath, buffer)
@@ -62,6 +87,7 @@ export async function POST(request: Request) {
     return NextResponse.json({
       success: true,
       url: publicUrl,
+      storage: "local",
       fileName: file.name,
       size: file.size,
     })
