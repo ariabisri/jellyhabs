@@ -32,6 +32,7 @@ import {
   CheckCircle2,
   Edit,
   ExternalLink,
+  FileText,
   Loader2,
   Newspaper,
   Pin,
@@ -42,11 +43,12 @@ import {
 import { cn } from "@/lib/utils"
 import { useAuth } from "@/lib/auth-context"
 import {
-  NEWS_CATEGORY_OPTIONS,
+  ImportedDocxDraft,
   NewsArticleItem,
   NewsFormDialog,
   NewsStationOption,
 } from "@/components/news/news-form-dialog"
+import { NEWS_CATEGORIES } from "@/lib/news-shared"
 
 function categoryBadgeClass(category: string): string {
   switch (category) {
@@ -75,6 +77,9 @@ export default function NewsPage() {
 
   const [isFormOpen, setIsFormOpen] = React.useState(false)
   const [editingArticle, setEditingArticle] = React.useState<NewsArticleItem | null>(null)
+  const [initialImportDraft, setInitialImportDraft] = React.useState<ImportedDocxDraft | null>(null)
+  const [importingWordHeader, setImportingWordHeader] = React.useState(false)
+  const headerDocxInputRef = React.useRef<HTMLInputElement | null>(null)
 
   const [deleteTarget, setDeleteTarget] = React.useState<NewsArticleItem | null>(null)
   const [deleting, setDeleting] = React.useState(false)
@@ -132,6 +137,37 @@ export default function NewsPage() {
       cancelled = true
     }
   }, [])
+
+  const handleHeaderDocxImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ""
+    if (!file) return
+
+    if (!file.name.toLowerCase().endsWith(".docx")) {
+      showBanner("error", "Harap pilih berkas Microsoft Word berformat .docx")
+      return
+    }
+
+    setImportingWordHeader(true)
+    try {
+      const fd = new FormData()
+      fd.append("file", file)
+      const res = await fetch("/api/news/import-docx", { method: "POST", body: fd })
+      const data = await res.json()
+      if (!res.ok || !data.success || !data.data) {
+        showBanner("error", data.error || "Gagal mengimpor dokumen Word (.docx)")
+        return
+      }
+      setEditingArticle(null)
+      setInitialImportDraft(data.data as ImportedDocxDraft)
+      setIsFormOpen(true)
+    } catch (err) {
+      console.error("Header docx import error:", err)
+      showBanner("error", "Terjadi kesalahan jaringan saat mengimpor dokumen Word")
+    } finally {
+      setImportingWordHeader(false)
+    }
+  }
 
   const handleDeleteConfirm = async () => {
     if (!deleteTarget) return
@@ -198,16 +234,37 @@ export default function NewsPage() {
         </div>
 
         {authenticated && (
-          <Button
-            onClick={() => {
-              setEditingArticle(null)
-              setIsFormOpen(true)
-            }}
-            className="shrink-0"
-          >
-            <Plus className="mr-2 h-4 w-4" />
-            Tulis Berita
-          </Button>
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              variant="outline"
+              disabled={importingWordHeader}
+              onClick={() => headerDocxInputRef.current?.click()}
+            >
+              {importingWordHeader ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin text-primary" />
+              ) : (
+                <FileText className="mr-2 h-4 w-4 text-primary" />
+              )}
+              {importingWordHeader ? "Memproses Word..." : "Impor Word (.docx)"}
+            </Button>
+            <input
+              ref={headerDocxInputRef}
+              type="file"
+              accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              className="hidden"
+              onChange={handleHeaderDocxImport}
+            />
+            <Button
+              onClick={() => {
+                setEditingArticle(null)
+                setInitialImportDraft(null)
+                setIsFormOpen(true)
+              }}
+            >
+              <Plus className="mr-2 h-4 w-4" />
+              Tulis Berita
+            </Button>
+          </div>
         )}
       </div>
 
@@ -215,7 +272,7 @@ export default function NewsPage() {
       <Card>
         <CardContent className="p-4 space-y-3">
           <div className="flex flex-wrap items-center gap-2">
-            {["all", ...NEWS_CATEGORY_OPTIONS].map((cat) => {
+            {["all", ...NEWS_CATEGORIES].map((cat) => {
               const active = selectedCategory === cat
               return (
                 <button
@@ -555,9 +612,13 @@ export default function NewsPage() {
       {/* Modal Tulis / Edit Berita */}
       <NewsFormDialog
         open={isFormOpen}
-        onOpenChange={setIsFormOpen}
+        onOpenChange={(open) => {
+          setIsFormOpen(open)
+          if (!open) setInitialImportDraft(null)
+        }}
         stations={stations}
         editingArticle={editingArticle}
+        initialImportDraft={initialImportDraft}
         onSaved={(msg) => {
           showBanner("success", msg)
           fetchArticles()

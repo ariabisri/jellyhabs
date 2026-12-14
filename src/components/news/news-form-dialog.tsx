@@ -22,6 +22,9 @@ import { Label } from "@/components/ui/label"
 import {
   AlertCircle,
   Camera,
+  CheckCircle2,
+  Download,
+  FileText,
   Image as ImageIcon,
   Loader2,
   Newspaper,
@@ -63,11 +66,24 @@ export interface NewsStationOption {
   name: string
 }
 
+export interface ImportedDocxDraft {
+  title?: string
+  summary?: string
+  content?: string
+  cover_image_url?: string | null
+  source_name?: string | null
+  stats?: {
+    images_uploaded: number
+    has_cover_image: boolean
+  }
+}
+
 interface NewsFormDialogProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   stations: NewsStationOption[]
   editingArticle: NewsArticleItem | null
+  initialImportDraft?: ImportedDocxDraft | null
   onSaved: (message: string, savedSlug?: string) => void
 }
 
@@ -83,8 +99,10 @@ export function NewsFormDialog({
   onOpenChange,
   stations,
   editingArticle,
+  initialImportDraft,
   onSaved,
 }: NewsFormDialogProps) {
+  const docxInputRef = React.useRef<HTMLInputElement | null>(null)
   const [title, setTitle] = React.useState("")
   const [category, setCategory] = React.useState<string>("Berita Lapangan")
   const [status, setStatus] = React.useState<"published" | "draft">("published")
@@ -100,11 +118,35 @@ export function NewsFormDialog({
   const [photoFile, setPhotoFile] = React.useState<File | null>(null)
   const [photoPreview, setPhotoPreview] = React.useState<string | null>(null)
   const [submitting, setSubmitting] = React.useState(false)
+  const [importingDocx, setImportingDocx] = React.useState(false)
+  const [docxNotice, setDocxNotice] = React.useState<string | null>(null)
   const [formError, setFormError] = React.useState<string | null>(null)
+
+  const applyImportedDraft = React.useCallback((draft: ImportedDocxDraft) => {
+    if (draft.title) setTitle(draft.title)
+    if (draft.summary) setSummary(draft.summary)
+    if (draft.content) setContent(draft.content)
+    if (draft.source_name) setSourceName(draft.source_name)
+    if (draft.cover_image_url) {
+      setCoverImageUrl(draft.cover_image_url)
+      setPhotoPreview(draft.cover_image_url)
+      setPhotoFile(null)
+    } else {
+      setCoverImageUrl("")
+      setPhotoPreview(null)
+      setPhotoFile(null)
+    }
+    const coverInfo = draft.stats?.has_cover_image ? "foto sampul terdeteksi, " : ""
+    const imgTotal = draft.stats?.images_uploaded ?? 0
+    setDocxNotice(
+      `Dokumen Word berhasil dimuat (${coverInfo}${imgTotal} gambar diunggah ke penyimpanan). Silakan periksa sebelum menerbitkan.`
+    )
+  }, [])
 
   React.useEffect(() => {
     if (!open) return
     const timer = setTimeout(() => {
+      setDocxNotice(null)
       if (editingArticle) {
         setTitle(editingArticle.title)
         setCategory(editingArticle.category || "Berita Lapangan")
@@ -131,12 +173,56 @@ export function NewsFormDialog({
         setContent("")
         setCoverImageUrl("")
         setPhotoPreview(null)
+        if (initialImportDraft) {
+          applyImportedDraft(initialImportDraft)
+        }
       }
       setPhotoFile(null)
       setFormError(null)
     }, 0)
     return () => clearTimeout(timer)
-  }, [open, editingArticle])
+  }, [open, editingArticle, initialImportDraft, applyImportedDraft])
+
+  const handleDocxSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    e.target.value = ""
+    if (!file) return
+
+    if (!file.name.toLowerCase().endsWith(".docx")) {
+      setFormError("Harap pilih berkas Microsoft Word berformat .docx")
+      return
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      setFormError("Ukuran berkas .docx maksimal 15 MB")
+      return
+    }
+
+    setFormError(null)
+    setDocxNotice(null)
+    setImportingDocx(true)
+
+    try {
+      const fd = new FormData()
+      fd.append("file", file)
+
+      const res = await fetch("/api/news/import-docx", {
+        method: "POST",
+        body: fd,
+      })
+      const data = await res.json()
+      if (!res.ok || !data.success || !data.data) {
+        setFormError(data.error || "Gagal memproses dokumen Word (.docx)")
+        return
+      }
+
+      applyImportedDraft(data.data as ImportedDocxDraft)
+    } catch (err) {
+      console.error("Import docx error:", err)
+      setFormError("Terjadi kesalahan jaringan saat mengimpor dokumen Word")
+    } finally {
+      setImportingDocx(false)
+    }
+  }
 
   const handlePhotoSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
@@ -255,6 +341,60 @@ export function NewsFormDialog({
                 <span>{formError}</span>
               </div>
             )}
+
+            {/* Impor Cepat dari Word (.docx) */}
+            <div className="rounded-xl border border-primary/25 bg-primary/5 p-3.5 space-y-2">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="flex items-start gap-2.5">
+                  <FileText className="h-4 w-4 text-primary shrink-0 mt-0.5" />
+                  <div>
+                    <p className="text-xs font-semibold text-foreground">
+                      Impor Cepat dari Microsoft Word (.docx)
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Judul (Heading 1), foto pertama sebagai sampul, isi berita, gambar inline &amp; sumber akan terisi otomatis.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href="/api/news/template"
+                    download="Template_Berita_JellyHABs.docx"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border bg-background text-[11px] font-medium hover:bg-muted transition-colors"
+                  >
+                    <Download className="h-3.5 w-3.5 text-primary" />
+                    Template .docx
+                  </a>
+                  <button
+                    type="button"
+                    disabled={importingDocx}
+                    onClick={() => docxInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground text-[11px] font-semibold hover:bg-primary/90 transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    {importingDocx ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Upload className="h-3.5 w-3.5" />
+                    )}
+                    {importingDocx ? "Memproses..." : "Pilih File .docx"}
+                  </button>
+                  <input
+                    ref={docxInputRef}
+                    type="file"
+                    accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    className="hidden"
+                    onChange={handleDocxSelect}
+                  />
+                </div>
+              </div>
+
+              {docxNotice && (
+                <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] flex items-center gap-2">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                  <span>{docxNotice}</span>
+                </div>
+              )}
+            </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="news-title">

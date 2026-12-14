@@ -1,4 +1,7 @@
 import { Storage } from "@google-cloud/storage"
+import crypto from "crypto"
+import fs from "fs/promises"
+import path from "path"
 import { query } from "@/lib/db"
 
 export const MEDIA_PROXY_PREFIX = "/api/media/"
@@ -148,6 +151,61 @@ export async function uploadToGcs(params: {
   return {
     objectPath: params.objectPath,
     proxyUrl: `${MEDIA_PROXY_PREFIX}${params.objectPath}`,
+  }
+}
+
+const MIME_TO_EXT: Record<string, string> = {
+  "image/jpeg": ".jpg",
+  "image/jpg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+  "image/gif": ".gif",
+  "image/svg+xml": ".svg",
+}
+
+/**
+ * Menyimpan berkas media ke GCS private bucket (jika terkonfigurasi)
+ * atau fallback ke public/uploads/ saat pengembangan lokal.
+ */
+export async function saveMediaFile(params: {
+  buffer: Buffer
+  originalName: string
+  contentType: string
+  folder: string
+}): Promise<{ url: string; storage: "gcs" | "local"; objectPath: string }> {
+  const safeFolder = sanitizeFolderName(params.folder)
+  const rawExt = path.extname(params.originalName).toLowerCase()
+  const sanitizedExt = /^\.[a-z0-9]{1,8}$/.test(rawExt)
+    ? rawExt
+    : MIME_TO_EXT[params.contentType.toLowerCase()] || ".jpg"
+
+  const safeName =
+    params.originalName
+      .replace(rawExt, "")
+      .replace(/[^a-zA-Z0-9_-]/g, "_")
+      .slice(0, 30) || "image"
+
+  const uniqueToken = crypto.randomUUID().slice(0, 8)
+  const fileName = `${Date.now()}_${uniqueToken}_${safeName}${sanitizedExt}`
+  const objectPath = `${safeFolder}/${fileName}`
+
+  if (isGcsConfigured()) {
+    const { proxyUrl } = await uploadToGcs({
+      buffer: params.buffer,
+      objectPath,
+      contentType: params.contentType,
+    })
+    return { url: proxyUrl, storage: "gcs", objectPath }
+  }
+
+  const uploadDir = path.join(process.cwd(), "public", "uploads", safeFolder)
+  await fs.mkdir(uploadDir, { recursive: true })
+  await fs.writeFile(path.join(uploadDir, fileName), params.buffer)
+
+  return {
+    url: `/uploads/${safeFolder}/${fileName}`,
+    storage: "local",
+    objectPath,
   }
 }
 
