@@ -188,6 +188,8 @@ export async function deleteUnusedMediaByUrl(url: string | null | undefined): Pr
         SELECT 1 FROM sampling_events WHERE image_url = $1
         UNION ALL
         SELECT 1 FROM species_master WHERE image_url = $1
+        UNION ALL
+        SELECT 1 FROM news_articles WHERE cover_image_url = $1
       ) AS still_used
       `,
       [url]

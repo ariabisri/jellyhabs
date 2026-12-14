@@ -34,6 +34,8 @@ import {
   Sparkles,
   RefreshCw,
   ExternalLink,
+  Newspaper,
+  Pin,
 } from "lucide-react"
 import { LineChart } from "@/components/charts/line-chart"
 import { BarChart } from "@/components/charts/bar-chart"
@@ -142,6 +144,20 @@ interface StationOption {
   name: string
 }
 
+interface NewsWidgetItem {
+  id: string
+  slug: string
+  title: string
+  summary: string | null
+  category: string
+  cover_image_url: string | null
+  station_name: string | null
+  source_name: string | null
+  is_pinned: boolean
+  published_at: string | null
+  created_at: string
+}
+
 export default function DashboardPage() {
   const [stats, setStats] = React.useState<DashboardStats | null>(null)
   const [statsLoading, setStatsLoading] = React.useState(true)
@@ -162,6 +178,10 @@ export default function DashboardPage() {
 
   // Stations List for dropdown
   const [stations, setStations] = React.useState<StationOption[]>([])
+
+  // News Widget State
+  const [latestNews, setLatestNews] = React.useState<NewsWidgetItem[]>([])
+  const [newsLoading, setNewsLoading] = React.useState(true)
 
   // Sting Records Stats State
   const [stingStats, setStingStats] = React.useState<{
@@ -278,13 +298,30 @@ export default function DashboardPage() {
     }
   }, [])
 
+  // Fetch Latest News for Widget
+  const fetchLatestNews = React.useCallback(async () => {
+    try {
+      setNewsLoading(true)
+      const res = await fetch("/api/news?status=published&limit=3")
+      const data = await res.json()
+      if (data.success && Array.isArray(data.data)) {
+        setLatestNews(data.data)
+      }
+    } catch (err) {
+      console.error("Error fetching latest news:", err)
+    } finally {
+      setNewsLoading(false)
+    }
+  }, [])
+
   React.useEffect(() => {
     fetchStats()
     fetchEventDist()
     fetchSpeciesDist()
     fetchStations()
     fetchStingStats()
-  }, [fetchStats, fetchEventDist, fetchSpeciesDist, fetchStations, fetchStingStats])
+    fetchLatestNews()
+  }, [fetchStats, fetchEventDist, fetchSpeciesDist, fetchStations, fetchStingStats, fetchLatestNews])
 
   React.useEffect(() => {
     fetchTrend()
@@ -317,6 +354,7 @@ export default function DashboardPage() {
               fetchEventDist()
               fetchSpeciesDist()
               fetchStingStats()
+              fetchLatestNews()
             }}
             className="p-2 text-xs font-semibold rounded-lg border bg-card hover:bg-muted transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer"
             title="Segarkan Data"
@@ -850,6 +888,115 @@ export default function DashboardPage() {
             )}
           </CardContent>
         </Card>
+      </div>
+
+      {/* SECTION 5: BERITA & INFORMASI TERKINI */}
+      <div className="space-y-4 pt-2">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-3">
+          <div>
+            <h2 className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
+              <Newspaper className="h-5 w-5 text-primary" />
+              Berita & Informasi Terkini
+            </h2>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Rilis lapangan, peringatan dini pesisir, serta edukasi penanganan HABs dan ubur-ubur.
+            </p>
+          </div>
+          <Link
+            href="/news"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-primary/40 bg-primary/10 text-primary hover:bg-primary/20 text-xs font-semibold transition-colors shadow-2xs self-start sm:self-auto"
+          >
+            <span>Lihat Semua Berita</span>
+            <ArrowRight className="h-3.5 w-3.5" />
+          </Link>
+        </div>
+
+        {newsLoading ? (
+          <div className="grid gap-4 md:grid-cols-3">
+            {[1, 2, 3].map((idx) => (
+              <Card key={idx} className="overflow-hidden animate-pulse">
+                <div className="h-36 bg-muted/40" />
+                <CardContent className="p-4 space-y-2">
+                  <div className="h-3 w-24 bg-muted rounded" />
+                  <div className="h-4 w-3/4 bg-muted rounded" />
+                  <div className="h-3 w-full bg-muted rounded" />
+                </CardContent>
+              </Card>
+            ))}
+          </div>
+        ) : latestNews.length > 0 ? (
+          <div className="grid gap-4 md:grid-cols-3">
+            {latestNews.map((item) => {
+              const displayDate = new Date(item.published_at || item.created_at).toLocaleDateString("id-ID", {
+                day: "2-digit",
+                month: "short",
+                year: "numeric",
+              })
+              return (
+                <Link key={item.id} href={`/news/${item.slug}`} className="group block">
+                  <Card className="h-full overflow-hidden border-border/70 hover:border-primary/40 hover:shadow-md transition-all flex flex-col">
+                    <div className="h-36 w-full bg-muted/30 relative overflow-hidden">
+                      {item.cover_image_url ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={item.cover_image_url}
+                          alt={item.title}
+                          className="h-full w-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="h-full w-full bg-gradient-to-br from-primary/15 via-cyan-500/10 to-indigo-500/15 flex items-center justify-center">
+                          <Newspaper className="h-10 w-10 text-primary/40" />
+                        </div>
+                      )}
+                      {item.is_pinned && (
+                        <span className="absolute top-2 left-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500 text-white shadow-xs">
+                          <Pin className="h-2.5 w-2.5" />
+                          Disematkan
+                        </span>
+                      )}
+                    </div>
+                    <CardContent className="p-4 flex-1 flex flex-col gap-2">
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                        <Badge variant="outline" className="text-[10px] bg-primary/5 text-primary border-primary/20">
+                          {item.category}
+                        </Badge>
+                        <span>{displayDate}</span>
+                      </div>
+                      <h3 className="font-bold text-sm leading-snug line-clamp-2 group-hover:text-primary transition-colors">
+                        {item.title}
+                      </h3>
+                      {item.summary && (
+                        <p className="text-xs text-muted-foreground line-clamp-2 flex-1">
+                          {item.summary}
+                        </p>
+                      )}
+                      <div className="pt-2 border-t border-border/50 flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span className="truncate max-w-[160px]">
+                          {item.station_name || item.source_name || "Redaksi JellyHABs"}
+                        </span>
+                        <span className="text-primary font-semibold inline-flex items-center gap-1 group-hover:translate-x-0.5 transition-transform">
+                          Baca <ArrowRight className="h-3 w-3" />
+                        </span>
+                      </div>
+                    </CardContent>
+                  </Card>
+                </Link>
+              )
+            })}
+          </div>
+        ) : (
+          <Card className="border-dashed">
+            <CardContent className="py-8 flex flex-col items-center justify-center text-center gap-2">
+              <Newspaper className="h-8 w-8 text-muted-foreground/40" />
+              <p className="text-sm font-medium text-muted-foreground">
+                Belum ada berita atau peringatan yang diterbitkan.
+              </p>
+              <Link href="/news" className="text-xs text-primary font-semibold hover:underline">
+                Buka Halaman Berita & Informasi →
+              </Link>
+            </CardContent>
+          </Card>
+        )}
       </div>
     </div>
   )
