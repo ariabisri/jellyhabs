@@ -1,18 +1,66 @@
 import { z } from "zod"
 import crypto from "crypto"
+import sanitizeHtml from "sanitize-html"
 import { query } from "@/lib/db"
+import { NEWS_CATEGORIES, NEWS_STATUSES } from "@/lib/news-shared"
 
-export const NEWS_CATEGORIES = [
-  "Berita Lapangan",
-  "Peringatan Dini",
-  "Edukasi",
-  "Rilis Media",
-] as const
+export { NEWS_CATEGORIES, NEWS_STATUSES }
+export type { NewsCategory, NewsStatus } from "@/lib/news-shared"
 
-export type NewsCategory = (typeof NEWS_CATEGORIES)[number]
+export function sanitizeNewsHtml(dirtyHtml: string): string {
+  return sanitizeHtml(dirtyHtml, {
+    allowedTags: [
+      "p",
+      "br",
+      "h2",
+      "h3",
+      "h4",
+      "strong",
+      "b",
+      "em",
+      "i",
+      "u",
+      "s",
+      "ul",
+      "ol",
+      "li",
+      "blockquote",
+      "hr",
+      "a",
+      "img",
+      "code",
+      "pre",
+    ],
+    allowedAttributes: {
+      a: ["href", "target", "rel"],
+      img: ["src", "alt", "title", "width", "height"],
+      p: ["style"],
+      h2: ["style"],
+      h3: ["style"],
+      h4: ["style"],
+    },
+    allowedStyles: {
+      "*": {
+        "text-align": [/^(left|right|center|justify)$/],
+      },
+    },
+    allowedSchemes: ["http", "https"],
+    allowedSchemesAppliedToAttributes: ["href", "src"],
+    allowProtocolRelative: false,
+    transformTags: {
+      a: sanitizeHtml.simpleTransform("a", {
+        target: "_blank",
+        rel: "noopener noreferrer",
+      }),
+    },
+  }).trim()
+}
 
-export const NEWS_STATUSES = ["published", "draft"] as const
-export type NewsStatus = (typeof NEWS_STATUSES)[number]
+export function stripHtmlToText(html: string): string {
+  return sanitizeHtml(html, { allowedTags: [], allowedAttributes: {} })
+    .replace(/\s+/g, " ")
+    .trim()
+}
 
 export const newsPayloadSchema = z.object({
   title: z
@@ -21,7 +69,13 @@ export const newsPayloadSchema = z.object({
     .max(255, "Judul berita maksimal 255 karakter")
     .trim(),
   summary: z.string().max(600, "Ringkasan maksimal 600 karakter").optional().nullable(),
-  content: z.string().min(20, "Isi berita minimal 20 karakter").trim(),
+  content: z
+    .string()
+    .trim()
+    .refine(
+      (val) => stripHtmlToText(val).length >= 20,
+      "Isi berita minimal 20 karakter teks"
+    ),
   category: z.enum(NEWS_CATEGORIES).default("Berita Lapangan"),
   cover_image_url: z.string().max(512).optional().nullable(),
   station_id: z.string().optional().nullable(),

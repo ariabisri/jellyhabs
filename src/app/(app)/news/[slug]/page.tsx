@@ -38,6 +38,7 @@ import {
   NewsFormDialog,
   NewsStationOption,
 } from "@/components/news/news-form-dialog"
+import { hasHtmlMarkup } from "@/lib/news-shared"
 
 export default function NewsDetailPage({
   params,
@@ -283,9 +284,16 @@ export default function NewsDetailPage({
 
         <Card>
           <CardContent className="p-6 sm:p-8">
-            <div className="prose prose-sm dark:prose-invert max-w-none whitespace-pre-line text-sm sm:text-base leading-relaxed text-foreground/95">
-              {article.content}
-            </div>
+            {hasHtmlMarkup(article.content) ? (
+              <div
+                className="news-prose"
+                dangerouslySetInnerHTML={{ __html: article.content }}
+              />
+            ) : (
+              <div className="news-prose whitespace-pre-line">
+                {article.content}
+              </div>
+            )}
           </CardContent>
         </Card>
 

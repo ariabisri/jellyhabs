@@ -29,13 +29,10 @@ import {
   Upload,
   X,
 } from "lucide-react"
+import { RichTextEditor } from "@/components/news/rich-text-editor"
+import { getPlainTextFromHtml, NEWS_CATEGORIES } from "@/lib/news-shared"
 
-export const NEWS_CATEGORY_OPTIONS = [
-  "Berita Lapangan",
-  "Peringatan Dini",
-  "Edukasi",
-  "Rilis Media",
-] as const
+export const NEWS_CATEGORY_OPTIONS = NEWS_CATEGORIES
 
 export interface NewsArticleItem {
   id: string
@@ -167,8 +164,8 @@ export function NewsFormDialog({
       setFormError("Judul berita minimal 5 karakter")
       return
     }
-    if (content.trim().length < 20) {
-      setFormError("Isi berita minimal 20 karakter")
+    if (getPlainTextFromHtml(content).length < 20) {
+      setFormError("Isi berita minimal 20 karakter teks")
       return
     }
 
@@ -239,7 +236,7 @@ export function NewsFormDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden">
+      <DialogContent className="sm:max-w-3xl max-h-[90vh] flex flex-col p-0 gap-0 overflow-hidden">
         <DialogHeader className="px-6 pt-6 pb-3 border-b shrink-0">
           <DialogTitle className="flex items-center gap-2 text-lg">
             <Newspaper className="h-5 w-5 text-primary" />
@@ -428,17 +425,13 @@ export function NewsFormDialog({
             </div>
 
             <div className="space-y-1.5">
-              <Label htmlFor="news-content">
+              <Label>
                 Isi Berita Lengkap <span className="text-destructive">*</span>
               </Label>
-              <textarea
-                id="news-content"
-                rows={6}
+              <RichTextEditor
                 value={content}
-                onChange={(e) => setContent(e.target.value)}
-                placeholder="Tuliskan kronologi, hasil temuan lapangan, imbauan keselamatan, atau informasi edukasi lengkap..."
-                className="w-full text-xs p-2.5 rounded-lg border bg-background resize-y focus:outline-none focus:ring-2 focus:ring-primary leading-relaxed"
-                required
+                onChange={setContent}
+                onUploadError={(msg) => setFormError(msg)}
               />
             </div>
 

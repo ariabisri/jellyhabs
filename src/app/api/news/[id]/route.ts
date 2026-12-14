@@ -1,11 +1,13 @@
 import { NextResponse } from "next/server"
 import { query } from "@/lib/db"
 import { getSession } from "@/lib/auth"
-import { deleteUnusedMediaByUrl } from "@/lib/gcs"
+import { deleteUnusedMediaByUrl, extractMediaUrlsFromHtml } from "@/lib/gcs"
 import {
   ensureNewsTable,
   generateUniqueNewsSlug,
   newsPayloadSchema,
+  sanitizeNewsHtml,
+  stripHtmlToText,
 } from "@/lib/news"
 
 export async function GET(
@@ -60,9 +62,14 @@ export async function GET(
       )
     }
 
+    const row = result.rows[0]
+    if (typeof row.content === "string") {
+      row.content = sanitizeNewsHtml(row.content)
+    }
+
     return NextResponse.json({
       success: true,
-      data: result.rows[0],
+      data: row,
     })
   } catch (error) {
     console.error("GET /api/news/[id] Error:", error)
@@ -95,10 +102,11 @@ export async function PUT(
       id: string
       title: string
       slug: string
+      content: string
       cover_image_url: string | null
       published_at: string | null
     }>(
-      `SELECT id, title, slug, cover_image_url, published_at
+      `SELECT id, title, slug, content, cover_image_url, published_at
        FROM news_articles
        WHERE id::text = $1 OR LOWER(slug) = LOWER($1)
        LIMIT 1`,
@@ -148,10 +156,11 @@ export async function PUT(
         ? await generateUniqueNewsSlug(d.title, existing.id)
         : existing.slug
 
+    const sanitizedContent = sanitizeNewsHtml(d.content)
     const computedSummary =
       d.summary && d.summary.trim()
         ? d.summary.trim()
-        : d.content.replace(/\s+/g, " ").trim().slice(0, 220)
+        : stripHtmlToText(sanitizedContent).slice(0, 220)
 
     let publishedAt = existing.published_at
     if (d.published_at?.trim()) {
@@ -185,7 +194,7 @@ export async function PUT(
         nextSlug,
         d.title,
         computedSummary,
-        d.content,
+        sanitizedContent,
         d.category,
         nextCoverUrl,
         resolvedStationId,
@@ -200,6 +209,15 @@ export async function PUT(
 
     if (existing.cover_image_url && existing.cover_image_url !== nextCoverUrl) {
       await deleteUnusedMediaByUrl(existing.cover_image_url)
+    }
+
+    // Hapus gambar inline yang tidak lagi ada di konten berita
+    const oldInlineImages = extractMediaUrlsFromHtml(existing.content)
+    const nextInlineImages = new Set(extractMediaUrlsFromHtml(sanitizedContent))
+    for (const imgUrl of oldInlineImages) {
+      if (!nextInlineImages.has(imgUrl)) {
+        await deleteUnusedMediaByUrl(imgUrl)
+      }
     }
 
     return NextResponse.json({
@@ -237,11 +255,12 @@ export async function DELETE(
     const deleteRes = await query<{
       id: string
       title: string
+      content: string
       cover_image_url: string | null
     }>(
       `DELETE FROM news_articles
        WHERE id::text = $1 OR LOWER(slug) = LOWER($1)
-       RETURNING id, title, cover_image_url`,
+       RETURNING id, title, content, cover_image_url`,
       [decoded]
     )
 
@@ -254,6 +273,10 @@ export async function DELETE(
 
     if (deleteRes.rows[0].cover_image_url) {
       await deleteUnusedMediaByUrl(deleteRes.rows[0].cover_image_url)
+    }
+
+    for (const inlineUrl of extractMediaUrlsFromHtml(deleteRes.rows[0].content)) {
+      await deleteUnusedMediaByUrl(inlineUrl)
     }
 
     return NextResponse.json({

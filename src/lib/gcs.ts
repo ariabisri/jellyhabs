@@ -101,6 +101,34 @@ export function extractGcsObjectPathFromUrl(url: string | null | undefined): str
   }
 }
 
+/**
+ * Mengekstrak seluruh URL media internal (/api/media/...) atau URL GCS bucket
+ * yang tersemat di dalam konten HTML (mis. gambar inline berita).
+ */
+export function extractMediaUrlsFromHtml(html: string | null | undefined): string[] {
+  if (!html) return []
+  const urls = new Set<string>()
+
+  const proxyRegex = /\/api\/media\/[a-zA-Z0-9._-]+(?:\/[a-zA-Z0-9._-]+){1,3}/g
+  for (const match of html.matchAll(proxyRegex)) {
+    urls.add(match[0])
+  }
+
+  const bucketName = process.env.GCS_BUCKET_NAME?.trim()
+  if (bucketName) {
+    const escapedBucket = bucketName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
+    const gcsRegex = new RegExp(
+      `https:\\/\\/storage\\.googleapis\\.com\\/${escapedBucket}\\/[a-zA-Z0-9._-]+(?:\\/[a-zA-Z0-9._-]+){1,3}`,
+      "g"
+    )
+    for (const match of html.matchAll(gcsRegex)) {
+      urls.add(match[0])
+    }
+  }
+
+  return Array.from(urls)
+}
+
 export async function uploadToGcs(params: {
   buffer: Buffer
   objectPath: string
@@ -189,7 +217,7 @@ export async function deleteUnusedMediaByUrl(url: string | null | undefined): Pr
         UNION ALL
         SELECT 1 FROM species_master WHERE image_url = $1
         UNION ALL
-        SELECT 1 FROM news_articles WHERE cover_image_url = $1
+        SELECT 1 FROM news_articles WHERE cover_image_url = $1 OR POSITION($1 IN COALESCE(content, '')) > 0
       ) AS still_used
       `,
       [url]

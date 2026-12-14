@@ -5,6 +5,8 @@ import {
   ensureNewsTable,
   generateUniqueNewsSlug,
   newsPayloadSchema,
+  sanitizeNewsHtml,
+  stripHtmlToText,
 } from "@/lib/news"
 
 export async function GET(request: Request) {
@@ -142,10 +144,11 @@ export async function POST(request: Request) {
     }
 
     const slug = await generateUniqueNewsSlug(d.title)
+    const sanitizedContent = sanitizeNewsHtml(d.content)
     const computedSummary =
       d.summary && d.summary.trim()
         ? d.summary.trim()
-        : d.content.replace(/\s+/g, " ").trim().slice(0, 220)
+        : stripHtmlToText(sanitizedContent).slice(0, 220)
 
     let publishedAt: string | null = null
     if (d.status === "published") {
@@ -170,7 +173,7 @@ export async function POST(request: Request) {
       slug,
       d.title,
       computedSummary,
-      d.content,
+      sanitizedContent,
       d.category,
       d.cover_image_url?.trim() || null,
       resolvedStationId,
