@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { z } from "zod"
 import { query } from "@/lib/db"
 import { getSession } from "@/lib/auth"
+import { deleteUnusedMediaByUrl } from "@/lib/gcs"
 
 const updateSpeciesSchema = z.object({
   species_code: z
@@ -101,7 +102,7 @@ export async function PUT(
     }
 
     const findRecord = await query(
-      `SELECT id FROM species_master WHERE id::text = $1 OR LOWER(species_code) = LOWER($1) LIMIT 1`,
+      `SELECT id, image_url FROM species_master WHERE id::text = $1 OR LOWER(species_code) = LOWER($1) LIMIT 1`,
       [decodedId]
     )
 
@@ -113,6 +114,7 @@ export async function PUT(
     }
 
     const targetId = findRecord.rows[0].id
+    const previousImageUrl: string | null = findRecord.rows[0].image_url || null
     const {
       species_code,
       scientific_name,
@@ -178,6 +180,11 @@ export async function PUT(
       targetId,
     ])
 
+    const nextImageUrl = image_url || null
+    if (previousImageUrl && previousImageUrl !== nextImageUrl) {
+      await deleteUnusedMediaByUrl(previousImageUrl)
+    }
+
     return NextResponse.json({
       success: true,
       message: `Data spesies '${scientific_name}' berhasil diperbarui`,
@@ -209,7 +216,7 @@ export async function DELETE(
     const decodedId = decodeURIComponent(id).trim()
 
     const findRecord = await query(
-      `SELECT id, scientific_name FROM species_master WHERE id::text = $1 OR LOWER(species_code) = LOWER($1) LIMIT 1`,
+      `SELECT id, scientific_name, image_url FROM species_master WHERE id::text = $1 OR LOWER(species_code) = LOWER($1) LIMIT 1`,
       [decodedId]
     )
 
@@ -222,6 +229,7 @@ export async function DELETE(
 
     const targetId = findRecord.rows[0].id
     const speciesName = findRecord.rows[0].scientific_name
+    const previousImageUrl: string | null = findRecord.rows[0].image_url || null
 
     // Check if referenced by plankton_records
     const recordCheck = await query(
@@ -240,6 +248,10 @@ export async function DELETE(
     }
 
     await query(`DELETE FROM species_master WHERE id = $1`, [targetId])
+
+    if (previousImageUrl) {
+      await deleteUnusedMediaByUrl(previousImageUrl)
+    }
 
     return NextResponse.json({
       success: true,

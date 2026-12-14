@@ -1184,7 +1184,7 @@ export default function SamplingPage() {
                   </Label>
                   <Input
                     id="image_url"
-                    placeholder="https://example.com/foto-sampling.jpg atau /uploads/sampling/..."
+                    placeholder="https://example.com/foto-sampling.jpg atau /api/media/sampling/..."
                     value={formData.image_url}
                     onChange={(e) => {
                       setFormData({ ...formData, image_url: e.target.value })
