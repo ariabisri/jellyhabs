@@ -22,6 +22,7 @@ import {
   Eye,
   Loader2,
   Lock,
+  Newspaper,
 } from "lucide-react"
 
 import {
@@ -74,6 +75,11 @@ const navData: NavGroup[] = [
         title: "WebGIS",
         url: "/webgis",
         icon: Map,
+      },
+      {
+        title: "Berita & Informasi",
+        url: "/news",
+        icon: Newspaper,
       },
     ],
   },
@@ -210,7 +216,10 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
                   {group.items.map((item) => {
                     const hasSubItems = Boolean(item.subItems && item.subItems.length > 0)
                     const isOpen = openItems[item.title] ?? false
-                    const isActive = pathname === item.url || (hasSubItems && pathname.startsWith(item.url))
+                    const isActive =
+                      pathname === item.url ||
+                      pathname.startsWith(`${item.url}/`) ||
+                      (hasSubItems && pathname.startsWith(item.url))
                     const isProtectedUserPage = item.adminOnly && (!authenticated || user?.role !== "Admin")
 
                     if (hasSubItems) {
