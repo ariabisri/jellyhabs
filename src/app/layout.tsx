@@ -16,8 +16,31 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_APP_URL?.trim() || "http://localhost:3000"
+  ),
   title: "Jellywatch Pro - Marine Monitoring",
   description: "Bioluminescent Marine & Jellyfish HABs Monitoring System",
+  openGraph: {
+    siteName: "JellyWatch Pro",
+    type: "website",
+    title: "Jellywatch Pro - Marine Monitoring",
+    description: "Bioluminescent Marine & Jellyfish HABs Monitoring System",
+    images: [
+      {
+        url: "/opengraph-image",
+        width: 1200,
+        height: 630,
+        alt: "JellyWatch Pro — Marine & Jellyfish HABs Monitoring",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Jellywatch Pro - Marine Monitoring",
+    description: "Bioluminescent Marine & Jellyfish HABs Monitoring System",
+    images: ["/opengraph-image"],
+  },
 };
 
 export default function RootLayout({
